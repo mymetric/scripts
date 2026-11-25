@@ -72,6 +72,23 @@ function mymetric_tracker(domain, measurementId, encoded = false) {
     // Antes do fetchGtagFields pra que o proprio pageview de entrada (o que traz
     // ?awc= na URL) ja escreva o click id dentro do mm_tracker.
     var awin_click_id = capture_awc(domain);
+    // Click id da Taboola (?tblci=). Persiste 30 dias, a janela de clique
+    // padrao do Realize, e vai no mm_tracker para o Spark mandar a compra no
+    // postback S2S (parametro click-id). O valor nao pode ser alterado.
+    function capture_tblci(domain) {
+        try {
+            var m = window.location.search.match(/[?&]tblci=([^&#]*)/);
+            if (m && m[1]) {
+                var v = decodeURIComponent(m[1]);
+                if (v) {
+                    set_cookie("_tblci", v, 30, domain);
+                    return v;
+                }
+            }
+        } catch (e) {}
+        return getCookie("_tblci");
+    }
+    var tblci = capture_tblci(domain);
 
     fetchGtagFields(measurementId).then(dataObj => {
         console.log('Dados obtidos:', dataObj);
@@ -88,6 +105,7 @@ function mymetric_tracker(domain, measurementId, encoded = false) {
                 gclid: getCookie("_gcl_aw"),
                 awin_channel: getCookie("AwinChannelCookie"),
                 awin_click_id: awin_click_id || getCookie("awc"),
+                tblci: tblci || getCookie("_tblci"),
                 ua: btoa(navigator.userAgent)
             };
 

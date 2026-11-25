@@ -107,6 +107,24 @@ function mymetric_tracker(domain, measurementId, useJQuery = false) {
         return results === null ? null : decodeURIComponent(results[1].replace(/\+/g, " "));
     }
 
+    // Click id da Taboola (?tblci=). Persiste 30 dias, a janela de clique
+    // padrao do Realize, e vai no mm_tracker para o Spark mandar a compra no
+    // postback S2S (parametro click-id). O valor nao pode ser alterado.
+    function capture_tblci(domain) {
+        try {
+            var m = window.location.search.match(/[?&]tblci=([^&#]*)/);
+            if (m && m[1]) {
+                var v = decodeURIComponent(m[1]);
+                if (v) {
+                    set_cookie("_tblci", v, 30, domain);
+                    return v;
+                }
+            }
+        } catch (e) {}
+        return getCookie("_tblci");
+    }
+    var tblci = capture_tblci(domain);
+
     // Load gtag script first, then proceed with fetching fields
     loadGtagScript(measurementId)
         .then(() => {
@@ -123,6 +141,7 @@ function mymetric_tracker(domain, measurementId, useJQuery = false) {
                         fbp: getCookie("_fbp"),
                         fbc: getCookie("_fbc"),
                         gclid: getCookie("_gcl_aw"),
+                        tblci: tblci || getCookie("_tblci"),
                         ua: btoa(navigator.userAgent)
                     };
 

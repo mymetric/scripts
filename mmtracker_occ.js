@@ -65,6 +65,13 @@
     function getGclidFromUrl()  { return getUrlParam('gclid'); }
     function getFbclidFromUrl() { return getUrlParam('fbclid'); }
     function getTtclidFromUrl() { return getUrlParam('ttclid'); }
+    // Click id da Taboola: persiste 30 dias (janela padrao do Realize) e vai
+    // no mm_tracker para o postback S2S do Spark.
+    function getTblci(domain) {
+        var v = getUrlParam('tblci');
+        if (v) { try { setCookie('_tblci', v, 30, domain); } catch (e) {} return v; }
+        return getCookie('_tblci');
+    }
 
     function buildFbc(fbclid) {
         if (!fbclid) return null;
@@ -204,6 +211,7 @@
                 ttclid:        ttclid || null,
                 awin_channel:  getCookie('AwinChannelCookie') || null,
                 awin_click_id: getCookie('awc') || null,
+                tblci:         getTblci(domain) || null,
                 ua:            btoa(navigator.userAgent)
             };
 

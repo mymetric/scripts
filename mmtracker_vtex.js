@@ -46,6 +46,23 @@
         return getCookie('awc');
     }
 
+    // Click id da Taboola (?tblci=). Persiste 30 dias, a janela de clique
+    // padrao do Realize, e vai no mm_tracker para o Spark mandar a compra no
+    // postback S2S (parametro click-id). O valor nao pode ser alterado.
+    function captureTblci(domain) {
+        try {
+            var m = window.location.search.match(/[?&]tblci=([^&#]*)/);
+            if (m && m[1]) {
+                var v = decodeURIComponent(m[1]);
+                if (v) {
+                    setCookie("_tblci", v, 30, domain);
+                    return v;
+                }
+            }
+        } catch (e) {}
+        return getCookie("_tblci");
+    }
+
     function isCheckoutPage() {
         return window.location.href.toLowerCase().indexOf('checkout') > -1;
     }
@@ -174,6 +191,7 @@
         // Antes de montar o mm_tracker pra que o pageview de entrada (o que traz
         // ?awc= na URL) ja escreva o click id dentro do cookie.
         var awinClickId = captureAwc(domain);
+        var tblci = captureTblci(domain);
 
         function createCookie(dataObj) {
             if (dataObj.client_id && dataObj.session_id) {
@@ -185,6 +203,7 @@
                     gclid: dataObj.gclid || getCookie('_gcl_aw'),
                     awin_channel: getCookie('AwinChannelCookie'),
                     awin_click_id: awinClickId || getCookie('awc'),
+                    tblci: tblci || getCookie('_tblci'),
                     ua: btoa(navigator.userAgent)
                 };
 

@@ -56,7 +56,7 @@ function getCookie(name) {
   
     // oppref = click id do ChatGPT Ads (OpenAI). Chega como parametro na
     // landing e some na navegacao, entao vira cookie proprio como os outros.
-    const trackedParams = ["ttclid", "msclkid", "oppref"];
+    const trackedParams = ["ttclid", "msclkid", "oppref", "tblci"];
     trackedParams.forEach(param => {
       const value = getUrlParameter(param);
       if (value) {
@@ -138,6 +138,8 @@ function getCookie(name) {
         // pagina anterior, e o __obref nao tem equivalente na URL.
         oppref: getUrlParameter("oppref") || getCookie("_oppref") || getCookie("__oppref"),
         obref: getCookie("__obref"),
+        // Click id da Taboola, para o postback S2S do Spark.
+        tblci: getUrlParameter("tblci") || getCookie("_tblci"),
         ua: btoa(navigator.userAgent)
       };
   
