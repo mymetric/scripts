@@ -63,6 +63,15 @@ Basta passar a URL como 5º parâmetro de `mymetric_onetag_shopify_init`:
 mymetric_onetag_shopify_init(ids, slug, debugMode, false, "https://meu-endpoint.com/shopify-events");
 ```
 
+Para gravar só alguns eventos (o resto não vai para a `gtms.events`), passe a
+allowlist como 6º parâmetro:
+
+```js
+mymetric_onetag_shopify_init(ids, slug, debugMode, false,
+  "https://events.mymetric.app/posts?event_name=<slug>_customer_events",
+  ["product_added_to_cart", "checkout_started"]);
+```
+
 O payload enviado (JSON, `Content-Type: application/json`) tem o formato:
 
 ```json
@@ -74,12 +83,19 @@ O payload enviado (JSON, `Content-Type: application/json`) tem o formato:
   "mm_tracker": { "client_id": "...", "session_id": "...", "fbp": "...", "fbc": "...", "gclid": "...", "ttclid": "...", "ua": "..." },
   "fbp": "fb.1....",
   "fbc": "fb.1....",
+  "oppref": "...",
+  "obref": "...",
   "context": { "...": "..." },
   "data": { "...": "..." }
 }
 ```
 
-### Identificadores (`mm_tracker`, `fbp`, `fbc`)
+### Identificadores (`mm_tracker`, `fbp`, `fbc`, `oppref`, `obref`)
+
+`oppref` (clique) e `obref` (navegador) são os ids do ChatGPT Ads, lidos dos cookies
+`__oppref`/`__obref` que o pixel base da OpenAI (`oaiq`) grava no site; o `?oppref=`
+da URL da página ganha do cookie. O Spark usa os dois no cron `openai-funnel`.
+
 
 São lidos do **top frame** (a página da loja), não do iframe do pixel. Num custom
 pixel do Shopify o `document.cookie` nativo é o do sandbox e não enxerga os cookies

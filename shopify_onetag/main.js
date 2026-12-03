@@ -212,6 +212,10 @@ function trackMetaEvent(eventName, eventData = {}) {
 }
 // 📡 URL do endpoint de webhook (configurado via mymetric_onetag_shopify_init)
 let mmWebhookUrl = null;
+// Allowlist opcional do espelho (6º parâmetro do init). null = todos os eventos,
+// que é o comportamento antigo. Serve pra loja que só precisa de alguns eventos
+// no Spark não gravar o resto (page_viewed, clicked...) na gtms.events.
+let mmWebhookEvents = null;
 // 🍪 Cache dos cookies de identificação lidos do top frame (mm_tracker, mm_fid, _fbp, _fbc).
 // A leitura é assíncrona, então mantemos o último valor conhecido em memória e
 // revalidamos em background — o envio do evento nunca espera pelo cookie.
@@ -284,10 +288,15 @@ function refreshMmCookies() {
     readTopFrameCookie('mm_fid'),
     readTopFrameCookie('mm_cid'),
     readTopFrameCookie('_fbp'),
-    readTopFrameCookie('_fbc')
+    readTopFrameCookie('_fbc'),
+    // ChatGPT Ads (OpenAI): clique (__oppref) e navegador (__obref), gravados no
+    // site pelo pixel base `oaiq`. Sem eles a Conversions API não atribui o
+    // evento de funil ao anúncio.
+    readTopFrameCookie('__oppref'),
+    readTopFrameCookie('__obref')
   ])
-    .then(([mm, fid, cid, fbp, fbc]) => {
-      mmCookieCache = { mm_tracker: mm || null, mm_fid: fid || null, mm_cid: cid || null, fbp: fbp || null, fbc: fbc || null };
+    .then(([mm, fid, cid, fbp, fbc, oppref, obref]) => {
+      mmCookieCache = { mm_tracker: mm || null, mm_fid: fid || null, mm_cid: cid || null, fbp: fbp || null, fbc: fbc || null, oppref: oppref || null, obref: obref || null };
       return mmCookieCache;
     })
     .catch(() => mmCookieCache);
@@ -357,6 +366,7 @@ function garantirFid() {
 }
 function sendEventToWebhook(event, customerSlug, debugMode = false) {
   if (!mmWebhookUrl) return;
+  if (mmWebhookEvents && !mmWebhookEvents.has(event?.name)) return;
 
   // 🍪 O cache é preenchido na init e revalidado só DEPOIS de cada envio, então
   // o primeiro evento de uma visita sairia com o que existia antes do /id ter
@@ -372,6 +382,16 @@ function sendEventToWebhook(event, customerSlug, debugMode = false) {
       ]).then(garantirFid);
 
   pronto.then(() => montarEEnviar(event, customerSlug, debugMode));
+}
+
+// `?oppref=` na URL da página onde o evento aconteceu (landing do anúncio).
+function oppRefDaUrl(event) {
+  try {
+    const href = event?.context?.document?.location?.href;
+    return href ? new URL(href).searchParams.get('oppref') : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function montarEEnviar(event, customerSlug, debugMode) {
@@ -392,6 +412,9 @@ function montarEEnviar(event, customerSlug, debugMode) {
     mm_cid: mmCookieCache.mm_cid,
     fbp: mmCookieCache.fbp,
     fbc: mmCookieCache.fbc,
+    // ChatGPT Ads: o `oppref` da URL da página (clique novo) ganha do cookie.
+    oppref: oppRefDaUrl(event) || mmCookieCache.oppref || null,
+    obref: mmCookieCache.obref || null,
     // clientId do Web Pixel = cookie _shopify_y, gravado pela própria loja (mesmo
     // IP do site). No Safari ele dura o ano, enquanto o mm_fpid (events.<cliente>,
     // CNAME para o Google) é cortado em 7 dias. O Heimdall usa como âncora para
@@ -424,9 +447,10 @@ function montarEEnviar(event, customerSlug, debugMode) {
   refreshMmCookies();
 }
 // 🚀 Função principal do MyMetric OneTag Shopify
-function mymetric_onetag_shopify_init(trackingIds, customerSlug, debugMode = true, event = false, webhookUrl = null) {
+function mymetric_onetag_shopify_init(trackingIds, customerSlug, debugMode = true, event = false, webhookUrl = null, webhookEvents = null) {
   // Configurar envio de todos os eventos para um endpoint HTTP, se informado
   mmWebhookUrl = webhookUrl || null;
+  mmWebhookEvents = Array.isArray(webhookEvents) && webhookEvents.length ? new Set(webhookEvents) : null;
   if (debugMode && mmWebhookUrl) {
     console.log(`%c📡 Webhook de eventos habilitado: ${mmWebhookUrl}`, 'color: #10b981; font-size: 12px; font-weight: 500;');
   }
