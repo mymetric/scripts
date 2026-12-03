@@ -487,6 +487,7 @@ function mymetric_onetag_shopify_init(trackingIds, customerSlug, debugMode = tru
   const metaIds = trackingIds.filter(id => id.startsWith('meta_') || id.startsWith('fb_'));
   const tiktokIds = trackingIds.filter(id => id.startsWith('tiktok_'));
   const pinterestIds = trackingIds.filter(id => id.startsWith('pinterest_') || id.startsWith('pin_'));
+  const openaiIds = trackingIds.filter(id => id.startsWith('openai_'));
   // Log de separação por tipo
   if (debugMode) {
     console.log(
@@ -520,6 +521,12 @@ function mymetric_onetag_shopify_init(trackingIds, customerSlug, debugMode = tru
     initTikTokPixel(tiktokIds, debugMode);
   }
   // Inicializar Pinterest Tag se houver IDs
+  if (openaiIds.length > 0) {
+    if (debugMode) {
+      console.log(`%c✅ Inicializando ChatGPT Ads (OpenAI) com ${openaiIds.length} ID(s)`, 'color: #10b981; font-size: 11px;');
+    }
+    initOpenAIPixel(openaiIds, debugMode);
+  }
   if (pinterestIds.length > 0) {
     if (debugMode) {
       console.log(`%c✅ Inicializando Pinterest Tag com ${pinterestIds.length} ID(s)`, 'color: #10b981; font-size: 11px;');
@@ -612,6 +619,192 @@ function initMetaPixel(metaIds, debugMode = false) {
   // página, com eventID para casar com o servidor. Este inicial não tinha par
   // nenhum e duplicava a contagem.
 }
+// 🤖 ChatGPT Ads (OpenAI): SDK `oaiq` dentro do custom pixel.
+//
+// O SDK foi feito para rodar na página: tira o endereço e o referrer de
+// `window.location`/`document.referrer`, o clique (`oppref`) da query string e
+// o id de navegador (`__obref`) do `document.cookie`. No custom pixel os dois
+// primeiros são os do sandbox (`/web-pixels@.../sandbox/`), então:
+//
+// - endereço e referrer: cada evento sai com `event_id` = id do evento da
+//   Shopify, e o envio do SDK (fetch/sendBeacon para bzr.openai.com) é
+//   reescrito trocando `source_url`/`referrer_url` pelos do
+//   `event.context.document` daquele evento, o mesmo contexto que o GA4 e o
+//   Meta da OneTag usam;
+// - clique: o `?oppref=` da URL real (event.context) é gravado no cookie
+//   `__oppref` do site (30 dias, como o SDK faz), que o SDK lê em seguida;
+// - `__obref`: o SDK grava e lê pelo `document.cookie`. O sandbox do custom
+//   pixel é servido no domínio da loja (`<loja>/web-pixels@...`), então esse
+//   cookie é o mesmo da página e do Spark.
+//
+// Compra NÃO sai daqui: o `order_created` vai server-side pelo Spark, com o
+// número do pedido. Mandar checkout_completed contaria em dobro.
+const OAIQ_SDK = 'https://bzrcdn.openai.com/sdk/oaiq.min.js';
+const OAIQ_ENDPOINT = 'bzr.openai.com/v1/sdk/events';
+let mmOpenAIReady = false;
+// event_id -> { url, referrer } para reescrever o envio do SDK.
+const mmOpenAIContext = new Map();
+// `/web-pixels@<hash>/custom/web-pixel-<id>@<v>/sandbox/modern` (ou /lax, /strict).
+const OAI_SANDBOX = /\/web-pixels@[^/]+\/(custom|app)\/[^/]+\/sandbox\/[a-z]+/;
+
+function oaiUrlSemQuery(href) {
+  try { const u = new URL(href); return u.origin + u.pathname; } catch (e) { return undefined; }
+}
+
+function oaiReescreverCorpo(body) {
+  if (typeof body !== 'string' || body.indexOf('"events"') < 0) return body;
+  try {
+    const obj = JSON.parse(body);
+    if (!obj || !Array.isArray(obj.events)) return body;
+    let mudou = false;
+    obj.events.forEach(ev => {
+      if (!ev) return;
+      const ctx = ev.id && mmOpenAIContext.get(ev.id);
+      if (ctx) {
+        if (ctx.url) { ev.source_url = ctx.url; mudou = true; }
+        if (ctx.referrer !== undefined) { ev.referrer_url = ctx.referrer; mudou = true; }
+        return;
+      }
+      // Eventos do próprio SDK (sdk_init etc.): tira o caminho do sandbox.
+      ['source_url', 'referrer_url'].forEach(k => {
+        if (typeof ev[k] === 'string' && OAI_SANDBOX.test(ev[k])) { ev[k] = ev[k].replace(OAI_SANDBOX, ''); mudou = true; }
+      });
+    });
+    return mudou ? JSON.stringify(obj) : body;
+  } catch (e) {
+    return body;
+  }
+}
+
+function oaiInstalarReescrita() {
+  if (window.__mmOaiTransport) return;
+  window.__mmOaiTransport = true;
+  const ehOpenAI = u => { try { return String((u && u.url) || u).indexOf(OAIQ_ENDPOINT) >= 0; } catch (e) { return false; } };
+  const origFetch = window.fetch;
+  if (typeof origFetch === 'function') {
+    window.fetch = function (input, init) {
+      if (ehOpenAI(input) && init && typeof init.body === 'string') {
+        init = Object.assign({}, init, { body: oaiReescreverCorpo(init.body) });
+      }
+      return origFetch.call(this, input, init);
+    };
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    const origBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = function (url, data) {
+      if (ehOpenAI(url) && typeof data === 'string') data = oaiReescreverCorpo(data);
+      return origBeacon(url, data);
+    };
+  }
+}
+
+function initOpenAIPixel(openaiIds, debugMode = false) {
+  const pixelId = openaiIds[0].replace(/^openai_/, '');
+  if (openaiIds.length > 1 && debugMode) {
+    console.warn('MyMetricHUB: a OneTag usa um pixel da OpenAI; usando ' + pixelId);
+  }
+  oaiInstalarReescrita();
+  if (!window.oaiq) {
+    const q = function () { q.q.push(arguments); };
+    q.q = [];
+    window.oaiq = q;
+    const j = document.createElement('script');
+    j.async = 1;
+    j.src = OAIQ_SDK;
+    document.head.appendChild(j);
+  }
+  window.oaiq('init', { pixelId: pixelId, debug: !!debugMode });
+  mmOpenAIReady = true;
+}
+
+// Grava o clique no cookie do site, do jeito do SDK (30 dias, domínio raiz).
+function oaiGuardarClique(href) {
+  let oppref = null;
+  let host = '';
+  try {
+    const u = new URL(href);
+    oppref = u.searchParams.get('oppref');
+    host = u.hostname.replace(/^www\./, '');
+  } catch (e) { return; }
+  if (!oppref) return;
+  const str = '__oppref=' + encodeURIComponent(oppref) + '; max-age=2592000; path=/' +
+    (host ? '; domain=.' + host : '') + '; SameSite=Lax; Secure';
+  try {
+    if (typeof browser !== 'undefined' && browser && browser.cookie && typeof browser.cookie.set === 'function') {
+      browser.cookie.set(str);
+    }
+  } catch (e) { /* segue pro document.cookie */ }
+  try { document.cookie = str; } catch (e) { /* bloqueado: o evento sai sem clique */ }
+}
+
+function oaiCentavos(valor) {
+  const n = typeof valor === 'string' ? parseFloat(valor) : valor;
+  return typeof n === 'number' && isFinite(n) ? Math.round(n * 100) : undefined;
+}
+
+function oaiIdShopify(v) {
+  if (!v) return undefined;
+  const m = String(v).match(/\/(\d+)$/);
+  return m ? m[1] : String(v);
+}
+
+function oaiDados(event) {
+  const d = event.data || {};
+  if (event.name === 'product_added_to_cart') {
+    const line = d.cartLine || {};
+    const merch = line.merchandise || {};
+    const prod = merch.product || {};
+    const total = (line.cost && line.cost.totalAmount) || {};
+    const moeda = total.currencyCode || (merch.price && merch.price.currencyCode) || 'BRL';
+    const qtd = line.quantity || 1;
+    const unit = merch.price && merch.price.amount;
+    const id = oaiIdShopify(prod.id) || oaiIdShopify(merch.id);
+    return {
+      type: 'contents',
+      amount: oaiCentavos(total.amount !== undefined ? total.amount : (unit !== undefined ? unit * qtd : undefined)),
+      currency: moeda,
+      contents: id ? [{ id: id, name: prod.title, content_type: 'product', quantity: qtd, amount: oaiCentavos(unit), currency: moeda }] : undefined
+    };
+  }
+  if (event.name === 'checkout_started') {
+    const c = d.checkout || {};
+    const moeda = c.currencyCode || (c.totalPrice && c.totalPrice.currencyCode) || 'BRL';
+    const itens = (c.lineItems || []).map(li => {
+      const v = li.variant || {};
+      const p = v.product || {};
+      const id = oaiIdShopify(p.id) || oaiIdShopify(v.id) || oaiIdShopify(li.id);
+      if (!id) return null;
+      return { id: id, name: p.title || li.title, content_type: 'product', quantity: li.quantity || 1, amount: oaiCentavos(v.price && v.price.amount), currency: moeda };
+    }).filter(Boolean);
+    return {
+      type: 'contents',
+      amount: oaiCentavos(c.totalPrice && c.totalPrice.amount),
+      currency: moeda,
+      contents: itens.length ? itens : undefined
+    };
+  }
+  return { type: 'contents' };
+}
+
+// Shopify -> OpenAI. Compra fica de fora (vai pelo Spark).
+const OAI_EVENTOS = { page_viewed: 'page_viewed', product_added_to_cart: 'items_added', checkout_started: 'checkout_started' };
+
+function dispatchOpenAI(event, debugMode = false) {
+  if (!mmOpenAIReady || !window.oaiq || !event) return;
+  const nome = OAI_EVENTOS[event.name];
+  if (!nome) return;
+  const doc = (event.context && event.context.document) || {};
+  const href = doc.location && doc.location.href;
+  oaiGuardarClique(href);
+  const id = event.id || ('mm-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+  mmOpenAIContext.set(id, { url: oaiUrlSemQuery(href), referrer: doc.referrer ? oaiUrlSemQuery(doc.referrer) : undefined });
+  if (mmOpenAIContext.size > 200) mmOpenAIContext.delete(mmOpenAIContext.keys().next().value);
+  const dados = JSON.parse(JSON.stringify(oaiDados(event))); // tira os undefined
+  window.oaiq('measure', nome, dados, { event_id: id });
+  if (debugMode) {
+    console.log(`%c 🤖 OpenAI: ${nome}`, 'color: #10a37f; font-size: 10px;', dados);
+  }
+}
 // 🎵 Inicializar TikTok Pixel
 function initTikTokPixel(tiktokIds, debugMode = false) {
   if (debugMode) {
@@ -646,6 +839,14 @@ function mymetric_onetag_shopify_events(event, customerSlug = 'unknown', debugMo
   } catch (err) {
     if (debugMode) {
       console.error('MyMetricHUB: webhook falhou (ignorado, tracking segue)', err);
+    }
+  }
+
+  try {
+    dispatchOpenAI(event, debugMode);
+  } catch (err) {
+    if (debugMode) {
+      console.error('MyMetricHUB: OpenAI falhou (ignorado, tracking segue)', err);
     }
   }
 

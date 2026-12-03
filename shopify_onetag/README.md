@@ -7,6 +7,7 @@ Este é um script para integração do MyMetric com a Shopify utilizando Custome
 - 📊 **Google Analytics 4 (GA4)** - IDs começando com `G-`
 - 📘 **Meta Pixel (Facebook Ads)** - IDs começando com `meta_` ou `fb_`
 - 🎵 **TikTok Pixel** - IDs começando com `tiktok_` (em desenvolvimento)
+- 🤖 **ChatGPT Ads (OpenAI)** - IDs começando com `openai_` (ex.: `openai_22oE19G5r9r1bceZfNFjTx`): carrega o SDK `oaiq` e manda `page_viewed`, `items_added` e `checkout_started` com itens e valor (centavos). Compra fica no Spark (`order_created`). Endereço/referrer vêm do `event.context` (o envio do SDK é reescrito), o `?oppref=` vira cookie `__oppref` do site e o `__obref` fica no domínio da loja.
 - 📌 **Pinterest Tag** - IDs começando com `pinterest_` ou `pin_` (em desenvolvimento)
 
 ## Como usar
