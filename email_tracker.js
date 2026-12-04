@@ -173,9 +173,34 @@ function email_tracker(clientName, extraEmail, extraPhone) {
 
   // ─── MyMetric ──────────────────────────────────────────────────────────────
 
+var sentInPage = {};
+
+function alreadySent(field, value) {
+  var key = 'mm_sent_' + field + ':' + String(value);
+  if (sentInPage[key]) return true;
+  sentInPage[key] = true;
+  try {
+    if (window.sessionStorage.getItem(key)) return true;
+    window.sessionStorage.setItem(key, '1');
+  } catch (e) {
+    // sessionStorage bloqueado (Safari privado, iframe): fica so a memoria da pagina.
+  }
+  return false;
+}
+
 function sendToMyMetric(field, value, identifier) {
   if (!field || typeof field !== 'string') {
     console.warn('[tracker] Campo inválido para MyMetric.');
+    return;
+  }
+
+  // Um envio por valor por sessao do navegador. O lead sai no `change` de
+  // qualquer campo, e o autopreenchimento completa todos os campos de e-mail
+  // da pagina de uma vez (ex.: formulario + newsletter do rodape): na
+  // iwannasleep 552 de 1.214 leads de 27-28/11/2026 tinham uma copia em ate 5s,
+  // com outro identifier.
+  if (field !== 'mm_tracker' && alreadySent(field, value)) {
+    console.log('[tracker] MyMetric — ' + field + ' já enviado nesta sessão, ignorando.');
     return;
   }
 
