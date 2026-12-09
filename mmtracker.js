@@ -30,16 +30,21 @@ function mymetric_tracker(domain, measurementId, useJQuery = false) {
     // postback S2S (parametro click-id). O valor nao pode ser alterado.
     function capture_tblci(domain) {
         try {
+            // Ordem: ?tblci= da campanha; se vier a macro sem trocar ({click_id}),
+            // usa o id que a Taboola sempre poe no hash (#tblci<id>).
+            var ok = function (x) { return x && !/[{}%]/.test(x) ? x : null; };
             var m = window.location.search.match(/[?&]tblci=([^&#]*)/);
-            if (m && m[1]) {
-                var v = decodeURIComponent(m[1]);
-                if (v) {
-                    set_cookie("_tblci", v, 30, domain);
-                    return v;
-                }
+            var h = window.location.hash.match(/tblci=?([A-Za-z0-9_-]{10,})/);
+            var v = null;
+            try { v = ok(m && decodeURIComponent(m[1])); } catch (e2) {}
+            v = v || ok(h && h[1]);
+            if (v) {
+                set_cookie("_tblci", v, 30, domain);
+                return v;
             }
         } catch (e) {}
-        return getCookie("_tblci");
+        var c = getCookie("_tblci");
+        return c && !/[{}%]/.test(c) ? c : null;
     }
 
     // Executa a leitura da URL e gravação de cookies imediatamente
@@ -121,7 +126,7 @@ function mymetric_tracker(domain, measurementId, useJQuery = false) {
                 fbc: getCookie("_fbc"),
                 gclid: getCookie("_gcl_aw"),
                 ttclid: getCookie("_ttclid"),
-                tblci: tblci || getCookie("_tblci"),
+                tblci: tblci,
                 ua: btoa(navigator.userAgent)
             };
 

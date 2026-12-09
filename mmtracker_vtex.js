@@ -51,16 +51,21 @@
     // postback S2S (parametro click-id). O valor nao pode ser alterado.
     function captureTblci(domain) {
         try {
+            // Ordem: ?tblci= da campanha; se vier a macro sem trocar ({click_id}),
+            // usa o id que a Taboola sempre poe no hash (#tblci<id>).
+            var ok = function (x) { return x && !/[{}%]/.test(x) ? x : null; };
             var m = window.location.search.match(/[?&]tblci=([^&#]*)/);
-            if (m && m[1]) {
-                var v = decodeURIComponent(m[1]);
-                if (v) {
-                    setCookie("_tblci", v, 30, domain);
-                    return v;
-                }
+            var h = window.location.hash.match(/tblci=?([A-Za-z0-9_-]{10,})/);
+            var v = null;
+            try { v = ok(m && decodeURIComponent(m[1])); } catch (e2) {}
+            v = v || ok(h && h[1]);
+            if (v) {
+                setCookie("_tblci", v, 30, domain);
+                return v;
             }
         } catch (e) {}
-        return getCookie("_tblci");
+        var c = getCookie("_tblci");
+        return c && !/[{}%]/.test(c) ? c : null;
     }
 
     function isCheckoutPage() {
@@ -203,7 +208,7 @@
                     gclid: dataObj.gclid || getCookie('_gcl_aw'),
                     awin_channel: getCookie('AwinChannelCookie'),
                     awin_click_id: awinClickId || getCookie('awc'),
-                    tblci: tblci || getCookie('_tblci'),
+                    tblci: tblci,
                     ua: btoa(navigator.userAgent)
                 };
 
