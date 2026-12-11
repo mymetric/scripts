@@ -180,7 +180,30 @@ function getCookie(name) {
 
   function mymetric_tracker_checkout(slug, token, yampi = false) {
 
-    const mm_tracker = getCookie("mm_tracker");
+    // 11/12/2026 (objetivo Perda de Cookies): quem chega ao checkout antes do
+    // mymetric_tracker gravar o mm_tracker (ele espera o gtag, até 3s) mandava
+    // mm_tracker null e o pedido virava Perda de Cookies (22-25% dos checkouts
+    // na Hot Buttered, Evoke e Allcatrazes). Sem o cookie, monta o mesmo
+    // payload direto do _ga/_ga_<id> que o GA4 já gravou.
+    let mm_tracker = getCookie("mm_tracker");
+    if (!mm_tracker) {
+      const client_id = extractClientIdFromGaCookie();
+      if (client_id) {
+        mm_tracker = JSON.stringify({
+          client_id,
+          session_id: extractSessionIdFromGaCookie(),
+          fbp: getCookie("_fbp"),
+          fbc: getCookie("_fbc"),
+          gclid: getCookie("_gcl_aw"),
+          ttclid: getCookie("_ttclid"),
+          oppref: getCookie("_oppref") || getCookie("__oppref"),
+          obref: getCookie("__obref"),
+          tblci: getCookie("_tblci"),
+          ua: btoa(navigator.userAgent),
+          origem: "ga_fallback"
+        });
+      }
+    }
 
     if(yampi) {
         
