@@ -222,27 +222,7 @@ function getCookie(name) {
           cart_id: token,
           mm_tracker: mm_tracker ? JSON.parse(mm_tracker) : null
         };
-
-        // 12/12/2026 (Perda de Cookies): sem mm_tracker e sem _ga. Diagnóstico
-        // para separar cookie inacessível (sandbox), bloqueador e quem cai
-        // direto no checkout (link de recuperação, Shop Pay).
-        if (!mm_tracker) {
-          let n_cookies = 0, nomes = [];
-          try {
-            const cs = document.cookie ? document.cookie.split("; ") : [];
-            n_cookies = cs.length;
-            nomes = cs.map(c => c.split("=")[0]).filter(n => /^(_ga|_fbp|_fbc|_gcl|_shopify|_y|_s|cart|mm_)/.test(n)).slice(0, 20);
-          } catch (e) { n_cookies = -1; }
-          payload.diag = {
-            n_cookies,
-            nomes,
-            ref: (document.referrer || "").slice(0, 200),
-            path: (location.pathname || "").slice(0, 120),
-            gtag: typeof window.gtag === "function",
-            ua: btoa(navigator.userAgent)
-          };
-        }
-
+        
     }
     
     fetch("https://events.mymetric.app/posts?event_name="+event_name, {
