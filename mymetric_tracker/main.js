@@ -145,6 +145,39 @@ function getCookie(name) {
   
       setCookie("mm_tracker", JSON.stringify(trackerPayload), 365, domain);
       console.log("[mm_tracker] Cookie 'mm_tracker_' gravado com:", trackerPayload);
+      sessionPing(client_id, session_id);
+    }
+
+    // 12/12/2026 (Perda de Cookies): no navegador in-app do Instagram/Facebook
+    // no iPhone, ~5% das pessoas gravam o _ga mas nenhum hit chega ao GA4 (só o
+    // purchase do servidor), e o pedido fica sem sessão. Nesses navegadores
+    // mandamos 1 ping por sessão para o nosso coletor com a landing; o modelo
+    // usa o ping quando não há sessão no GA4.
+    function sessionPing(client_id, session_id) {
+      try {
+        const ua = navigator.userAgent || "";
+        if (!client_id || !session_id) return;
+        if (!/iPhone|iPad/.test(ua) || !/Instagram|FBAN|FBAV|FB_IAB/.test(ua)) return;
+        if (getCookie("mm_sp") === String(session_id)) return;
+        setCookie("mm_sp", String(session_id), 1, domain);
+        const sandbox = location.href.indexOf("/web-pixels@") > -1;
+        fetch("https://events.mymetric.app/posts?event_name=mymetric_session_ping", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          keepalive: true,
+          body: JSON.stringify({
+            domain,
+            client_id,
+            session_id: String(session_id),
+            page_location: sandbox ? document.referrer : location.href,
+            referrer: sandbox ? null : document.referrer,
+            fbc: getCookie("_fbc"),
+            gclid: getCookie("_gcl_aw"),
+            ts: Date.now(),
+            ua: btoa(ua)
+          })
+        }).catch(() => {});
+      } catch (e) {}
     }
   
     function fetchGtagFields(measurementId) {
