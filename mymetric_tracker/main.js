@@ -12,6 +12,9 @@ function getCookie(name) {
       date.setTime(date.getTime() + days * 24 * 60 * 60 * 1000);
       expires = "; expires=" + date.toUTCString();
     }
+    // 12/12/2026: há loja configurada com "https://loja.com.br/" no domínio; o
+    // navegador rejeita "domain=.https://..." e o cookie nunca grava.
+    domain = String(domain || "").replace(/^https?:\/\//, "").replace(/[\/:].*$/, "");
     const cookieStr = `${name}=${value || ""}${expires}; domain=.${domain}; path=/`;
     document.cookie = cookieStr;
     console.log("[mm_tracker] Cookie set:", cookieStr);
@@ -158,7 +161,8 @@ function getCookie(name) {
         const ua = navigator.userAgent || "";
         if (!client_id || !session_id) return;
         if (!/iPhone|iPad/.test(ua) || !/Instagram|FBAN|FBAV|FB_IAB/.test(ua)) return;
-        if (getCookie("mm_sp") === String(session_id)) return;
+        if (getCookie("mm_sp") === String(session_id) || window.__mm_sp === String(session_id)) return;
+        window.__mm_sp = String(session_id);
         setCookie("mm_sp", String(session_id), 1, domain);
         const sandbox = location.href.indexOf("/web-pixels@") > -1;
         fetch("https://events.mymetric.app/posts?event_name=mymetric_session_ping", {
