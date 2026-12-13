@@ -165,6 +165,12 @@ function getCookie(name) {
         window.__mm_sp = String(session_id);
         setCookie("mm_sp", String(session_id), 1, domain);
         const sandbox = location.href.indexOf("/web-pixels@") > -1;
+        // No sandbox do pixel da Shopify o document.referrer é o referrer da
+        // página-mãe (instagram.com); a URL real vem do init da API do pixel.
+        let ctx = null;
+        try { ctx = (typeof init !== "undefined" && init.context && init.context.document) || null; } catch (e) {}
+        const page = sandbox ? ((ctx && ctx.location && ctx.location.href) || null) : location.href;
+        const ref = sandbox ? ((ctx && ctx.referrer) || document.referrer || null) : document.referrer;
         fetch("https://events.mymetric.app/posts?event_name=mymetric_session_ping", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -173,8 +179,8 @@ function getCookie(name) {
             domain,
             client_id,
             session_id: String(session_id),
-            page_location: sandbox ? document.referrer : location.href,
-            referrer: sandbox ? null : document.referrer,
+            page_location: page,
+            referrer: ref,
             fbc: getCookie("_fbc"),
             gclid: getCookie("_gcl_aw"),
             ts: Date.now(),
