@@ -54,6 +54,20 @@ function getCookie(name) {
     return null;
   }
   
+  // Clique da Awin (28/12/2026, Coffee++): a tag "Awin Cookie" do GTM grava
+  // awin="awin" + awc e apaga os dois quando chega outra origem. Sem eles no
+  // mm_tracker o Spark manda a venda como "direct" e o afiliado perde o crédito.
+  // Quem não tem os dois cookies recebe {} e o payload não muda. Se a URL traz
+  // outra origem, ignora o cookie: a tag do GTM pode ainda não tê-lo apagado.
+  function getAwinClick() {
+    const awin = getCookie("awin");
+    const awc = getCookie("awc");
+    if (awin !== "awin" || !awc || awc === "null" || awc === "undefined") return {};
+    const utmSource = getUrlParameter("utm_source");
+    if (utmSource !== "awin" && (utmSource !== null || getUrlParameter("gclid") !== null || getUrlParameter("fbclid") !== null)) return {};
+    return { awin, awc };
+  }
+
   function mymetric_tracker(domain, measurementId) {
     console.log("[mm_tracker] Iniciando rastreamento");
   
@@ -143,7 +157,8 @@ function getCookie(name) {
         obref: getCookie("__obref"),
         // Click id da Taboola, para o postback S2S do Spark.
         tblci: getUrlParameter("tblci") || getCookie("_tblci"),
-        ua: btoa(navigator.userAgent)
+        ua: btoa(navigator.userAgent),
+        ...getAwinClick()
       };
   
       setCookie("mm_tracker", JSON.stringify(trackerPayload), 365, domain);
@@ -243,7 +258,8 @@ function getCookie(name) {
           obref: getCookie("__obref"),
           tblci: getCookie("_tblci"),
           ua: btoa(navigator.userAgent),
-          origem: "ga_fallback"
+          origem: "ga_fallback",
+          ...getAwinClick()
         });
       }
     }
