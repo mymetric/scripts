@@ -1,0 +1,204 @@
+/**
+ * MyMetric One Tag para VTEX: coleta o funil da loja e manda para o Spark no mesmo formato do
+ * shopify_onetag ({slug}_customer_events), para o Spark ler as duas plataformas do mesmo jeito.
+ *
+ * Eventos: page_viewed, product_viewed, product_added_to_cart, checkout_started, payment_info_submitted.
+ * A compra NÃO sai daqui: ela já vai pelo pedido, no servidor.
+ *
+ * Só LÊ cookies, não grava nenhum, e não manda e-mail, telefone, nome nem endereço.
+ * Nunca pode quebrar a loja: tudo roda dentro de try/catch e nada bloqueia a página.
+ *
+ * Cobertura: VTEX IO (Store Framework) e o checkout padrão. Na loja legada (CMS), falta o
+ * product_added_to_cart, que aqui vem da mensagem vtex:addToCart do IO.
+ */
+(function (w, d) {
+  'use strict';
+  if (w.mymetric_onetag_vtex_init) return;
+
+  var slug, endpoint, debug;
+  var ultimaPagina = null;
+  var ultimoAdd = {};
+
+  function log() {
+    if (debug) try { console.log.apply(console, ['[MyMetric One Tag VTEX]'].concat([].slice.call(arguments))); } catch (e) { /* sem console */ }
+  }
+  function seguro(fn) {
+    return function () {
+      try { return fn.apply(this, arguments); } catch (e) { log('erro', e); }
+    };
+  }
+
+  function cookie(nome) {
+    var m = ('; ' + d.cookie).split('; ' + nome + '=');
+    return m.length > 1 ? m[1].split(';')[0] : null;
+  }
+  // O mm_tracker é JSON, puro, com encodeURIComponent ou em base64, conforme o init do tracker.
+  function mmTracker() {
+    var v = cookie('mm_tracker');
+    if (!v) return null;
+    var formas = [
+      function () { return JSON.parse(v); },
+      function () { return JSON.parse(decodeURIComponent(v)); },
+      function () { return JSON.parse(atob(decodeURIComponent(v))); },
+      function () { return JSON.parse(decodeURIComponent(atob(decodeURIComponent(v)))); }
+    ];
+    for (var i = 0; i < formas.length; i++) {
+      try { var o = formas[i](); if (o && typeof o === 'object') return o; } catch (e) { /* tenta a próxima */ }
+    }
+    return null;
+  }
+  // Nos primeiros instantes da visita os cookies ainda não existem: espera até 2 s por eles.
+  function comCookies(fn) {
+    var n = 0;
+    (function tenta() {
+      if ((cookie('mm_tracker') && cookie('_fbp')) || ++n > 10) return fn();
+      setTimeout(tenta, 200);
+    })();
+  }
+
+  function uuid() {
+    if (w.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+    });
+  }
+
+  function enviar(nome, data) {
+    // Fotografa a página agora: com a espera dos cookies, a pessoa pode já ter mudado de tela.
+    var evento = {
+      customer: slug,
+      platform: 'vtex',
+      shopify_event_name: nome, // nome da coluna que o Spark já lê; vale para as duas plataformas
+      event_id: 'vt-' + uuid(),
+      timestamp: new Date().toISOString(),
+      context: {
+        document: { location: { href: w.location.href }, referrer: d.referrer, title: d.title },
+        navigator: { language: navigator.language, userAgent: navigator.userAgent }
+      },
+      data: data || {}
+    };
+    comCookies(seguro(function () {
+      evento.mm_tracker = mmTracker();
+      evento.mm_fid = cookie('mm_fid');
+      evento.mm_cid = cookie('mm_cid');
+      evento.fbp = cookie('_fbp');
+      evento.fbc = cookie('_fbc');
+      log(nome, evento);
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(evento),
+        keepalive: true // sai mesmo se a pessoa trocar de página logo depois
+      }).catch(function (e) { log('envio falhou', e); });
+    }));
+  }
+
+  function dinheiro(v) { return { amount: v, currencyCode: 'BRL' }; }
+
+  // ---------- Página e produto ----------
+  function produtoVisto(slugProduto) {
+    fetch('/api/catalog_system/pub/products/search/' + slugProduto + '/p')
+      .then(function (r) { return r.json(); })
+      .then(seguro(function (lista) {
+        var p = lista && lista[0];
+        if (!p) return;
+        var pedido = new URLSearchParams(w.location.search).get('skuId');
+        function oferta(i) { return ((i.sellers || [])[0] || {}).commertialOffer || {}; }
+        var item = p.items.filter(function (i) { return i.itemId === pedido; })[0] ||
+          p.items.filter(function (i) { return oferta(i).AvailableQuantity > 0; })[0] || p.items[0];
+        enviar('product_viewed', {
+          productVariant: {
+            id: item.itemId,
+            sku: item.itemId,
+            title: item.name,
+            price: dinheiro(oferta(item).Price),
+            product: { id: p.productId, title: p.productName, vendor: p.brand, url: w.location.pathname }
+          }
+        });
+      }))
+      .catch(function (e) { log('produto não lido', e); });
+  }
+
+  function pagina() {
+    if (w.location.pathname === ultimaPagina) return; // o checkout muda só o #
+    ultimaPagina = w.location.pathname;
+    enviar('page_viewed', {});
+    var m = ultimaPagina.match(/^\/([^/]+)\/p\/?$/);
+    if (m) produtoVisto(m[1]);
+  }
+
+  // ---------- Carrinho (VTEX IO) ----------
+  function mensagem(e) {
+    var m = e.data;
+    if (e.source !== w || !m || m.eventName !== 'vtex:addToCart' || !m.items) return;
+    m.items.forEach(function (i) {
+      // O IO às vezes repete a mensagem do mesmo clique.
+      var agora = Date.now();
+      if (agora - (ultimoAdd[i.skuId] || 0) < 1000) return;
+      ultimoAdd[i.skuId] = agora;
+      var bruto = i.sellingPrice != null ? i.sellingPrice : i.price;
+      var preco = i.priceIsInt ? bruto / 100 : bruto;
+      var qtd = i.quantity || 1;
+      enviar('product_added_to_cart', {
+        cartLine: {
+          quantity: qtd,
+          cost: { totalAmount: dinheiro(Math.round(preco * qtd * 100) / 100) },
+          merchandise: { id: i.skuId, sku: i.skuId, price: dinheiro(preco), product: { id: i.productId, title: i.name, vendor: i.brand } }
+        }
+      });
+    });
+  }
+
+  // ---------- Checkout ----------
+  function umaVez(chave) {
+    try {
+      if (sessionStorage.getItem(chave)) return false;
+      sessionStorage.setItem(chave, '1');
+    } catch (e) { /* sem sessionStorage: melhor repetir do que perder */ }
+    return true;
+  }
+  function checkout(tentativa) {
+    if (!/^\/checkout\/?$/.test(w.location.pathname)) return;
+    var passo = w.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+    if (!passo || passo === 'cart') return;
+    var of = w.vtexjs && w.vtexjs.checkout && w.vtexjs.checkout.orderForm;
+    if (!of || !of.items || !of.items.length) {
+      if (tentativa < 20) setTimeout(seguro(function () { checkout(tentativa + 1); }), 500);
+      return;
+    }
+    var dados = {
+      checkout: {
+        token: of.orderFormId,
+        currencyCode: (of.storePreferencesData && of.storePreferencesData.currencyCode) || 'BRL',
+        totalPrice: dinheiro(of.value / 100),
+        lineItems: of.items.map(function (i) {
+          return {
+            id: i.id,
+            title: i.name,
+            quantity: i.quantity,
+            variant: { id: i.id, sku: i.id, price: dinheiro((i.sellingPrice != null ? i.sellingPrice : i.price) / 100), product: { id: i.productId } }
+          };
+        })
+      }
+    };
+    if (umaVez('mm_ot_checkout_' + of.orderFormId)) enviar('checkout_started', dados);
+    // A VTEX não avisa "pagamento enviado" antes do pedido; vale a chegada na etapa de pagamento.
+    if (passo === 'payment' && umaVez('mm_ot_payment_' + of.orderFormId)) enviar('payment_info_submitted', dados);
+  }
+
+  w.mymetric_onetag_vtex_init = function (cliente, opcoes) {
+    if (slug || !cliente) return;
+    slug = cliente;
+    debug = !!(opcoes && opcoes.debug);
+    endpoint = (opcoes && opcoes.endpoint) || 'https://events.mymetric.app/posts?event_name=' + cliente + '_customer_events';
+
+    var mudou = seguro(function () { pagina(); checkout(0); });
+    w.addEventListener('message', seguro(mensagem));
+    w.addEventListener('hashchange', mudou);
+    w.addEventListener('popstate', mudou);
+    // A loja IO troca de página sem recarregar. Olhar o endereço evita mexer no history da loja.
+    setInterval(mudou, 1000);
+    mudou();
+  };
+})(window, document);
