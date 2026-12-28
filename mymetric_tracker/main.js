@@ -265,23 +265,6 @@ function getCookie(name) {
           cart_id: token,
           mm_tracker: mm_tracker ? JSON.parse(mm_tracker) : null
         };
-
-        // 28/12/2026 (Perda de Cookies): diagnóstico só na Meu Rodapé, onde o
-        // checkout sem cookie dobrou em 21/12. Expira sozinho em 48h; depois
-        // disso este bloco pode ser removido.
-        if (!mm_tracker && slug === "meurodape" && Date.now() < Date.parse("2026-12-30T13:30:00Z")) {
-          try {
-            const cs = document.cookie ? document.cookie.split("; ") : [];
-            payload.diag = {
-              n_cookies: cs.length,
-              nomes: cs.map(c => c.split("=")[0]).filter(n => /^(_ga|_fbp|_fbc|_gcl|_shopify|_y|_s|cart|mm_)/.test(n)).slice(0, 20),
-              ref: (document.referrer || "").slice(0, 200),
-              path: (location.pathname || "").slice(0, 120),
-              gtag: typeof window.gtag === "function",
-              ua: btoa(navigator.userAgent)
-            };
-          } catch (e) { payload.diag = { n_cookies: -1 }; }
-        }
         
     }
     
