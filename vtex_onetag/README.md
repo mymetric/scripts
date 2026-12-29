@@ -20,7 +20,7 @@ Tag HTML personalizada no GTM, em All Pages, trocando só o slug:
 | --- | --- |
 | `page_viewed` | cada página (inclusive troca sem recarregar) |
 | `product_viewed` | página de produto (`/{produto}/p`), com preço da API do catálogo |
-| `product_added_to_cart` | mensagem `vtex:addToCart` (só VTEX IO) |
+| `product_added_to_cart` | mensagem `vtex:addToCart` no VTEX IO; nas outras vitrines, `add_to_cart` do dataLayer |
 | `checkout_started` | saída do carrinho para os dados, uma vez por carrinho |
 | `payment_info_submitted` | chegada na etapa de pagamento, uma vez por carrinho |
 

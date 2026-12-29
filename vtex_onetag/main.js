@@ -8,8 +8,9 @@
  * Só LÊ cookies, não grava nenhum, e não manda e-mail, telefone, nome nem endereço.
  * Nunca pode quebrar a loja: tudo roda dentro de try/catch e nada bloqueia a página.
  *
- * Cobertura: VTEX IO (Store Framework) e o checkout padrão. Na loja legada (CMS), falta o
- * product_added_to_cart, que aqui vem da mensagem vtex:addToCart do IO.
+ * Cobertura: VTEX IO (Store Framework) e vitrine própria sobre a VTEX (ex.: Deco), com o checkout
+ * padrão. O product_added_to_cart vem da mensagem vtex:addToCart no IO e, nas outras, do evento
+ * add_to_cart (formato GA4) que a loja põe no dataLayer.
  */
 (function (w, d) {
   'use strict';
@@ -128,26 +129,42 @@
     if (m) produtoVisto(m[1]);
   }
 
-  // ---------- Carrinho (VTEX IO) ----------
+  // ---------- Carrinho ----------
+  function adicionou(i) {
+    // A loja às vezes repete o aviso do mesmo clique.
+    var agora = Date.now();
+    if (agora - (ultimoAdd[i.sku] || 0) < 1000) return;
+    ultimoAdd[i.sku] = agora;
+    enviar('product_added_to_cart', {
+      cartLine: {
+        quantity: i.qtd,
+        cost: { totalAmount: dinheiro(Math.round(i.preco * i.qtd * 100) / 100) },
+        merchandise: { id: i.sku, sku: i.sku, price: dinheiro(i.preco), product: { id: i.produto, title: i.nome, vendor: i.marca } }
+      }
+    });
+  }
   function mensagem(e) {
     var m = e.data;
     if (e.source !== w || !m || m.eventName !== 'vtex:addToCart' || !m.items) return;
     m.items.forEach(function (i) {
-      // O IO às vezes repete a mensagem do mesmo clique.
-      var agora = Date.now();
-      if (agora - (ultimoAdd[i.skuId] || 0) < 1000) return;
-      ultimoAdd[i.skuId] = agora;
       var bruto = i.sellingPrice != null ? i.sellingPrice : i.price;
-      var preco = i.priceIsInt ? bruto / 100 : bruto;
-      var qtd = i.quantity || 1;
-      enviar('product_added_to_cart', {
-        cartLine: {
-          quantity: qtd,
-          cost: { totalAmount: dinheiro(Math.round(preco * qtd * 100) / 100) },
-          merchandise: { id: i.skuId, sku: i.skuId, price: dinheiro(preco), product: { id: i.productId, title: i.name, vendor: i.brand } }
-        }
-      });
+      adicionou({ sku: i.skuId, produto: i.productId, nome: i.name, marca: i.brand, preco: i.priceIsInt ? bruto / 100 : bruto, qtd: i.quantity || 1 });
     });
+  }
+
+  // Fora do IO: só lê o dataLayer, sem trocar o push, para não interferir no GTM da loja.
+  var lidos = typeof WeakSet === 'function' ? new WeakSet() : null;
+  function dataLayerNovo() {
+    if (w.__RUNTIME__ || !lidos || !Array.isArray(w.dataLayer)) return;
+    w.dataLayer.slice(-60).forEach(seguro(function (e) {
+      if (!e || typeof e !== 'object' || lidos.has(e)) return;
+      lidos.add(e);
+      if (e.event !== 'add_to_cart' || !e.ecommerce || !Array.isArray(e.ecommerce.items)) return;
+      e.ecommerce.items.forEach(function (i) {
+        var sku = String(i.item_id);
+        adicionou({ sku: sku, produto: String(i.item_group_id || sku), nome: i.item_name, marca: i.item_brand, preco: Number(i.price), qtd: Number(i.quantity) || 1 });
+      });
+    }));
   }
 
   // ---------- Checkout ----------
@@ -199,6 +216,8 @@
     w.addEventListener('popstate', mudou);
     // A loja IO troca de página sem recarregar. Olhar o endereço evita mexer no history da loja.
     setInterval(mudou, 1000);
+    setInterval(seguro(dataLayerNovo), 300);
+    w.addEventListener('pagehide', seguro(dataLayerNovo));
     mudou();
   };
 })(window, document);
