@@ -16,7 +16,7 @@
   'use strict';
   if (w.mymetric_onetag_vtex_init) return;
 
-  var slug, endpoint, debug, carrinhoInteiro;
+  var slug, endpoint, debug, carrinhoInteiro, checkoutPorCima;
   var carrinhoAtual = null;
   var ultimaPagina = null;
   var ultimoAdd = {};
@@ -194,9 +194,21 @@
     } catch (e) { /* sem sessionStorage: melhor repetir do que perder */ }
     return true;
   }
+  // Checkout de terceiro que abre por cima do carrinho (ex.: Compra Rápida, na Tonielque): o endereço
+  // fica em #/cart, e as etapas só aparecem no dataLayer.
+  function passoDoDataLayer() {
+    var passo = '';
+    (Array.isArray(w.dataLayer) ? w.dataLayer : []).forEach(function (e) {
+      if (!e) return;
+      if (e.event === 'add_payment_info') passo = 'payment';
+      else if (e.event === 'begin_checkout' && !passo) passo = 'begin';
+    });
+    return passo;
+  }
   function checkout(tentativa) {
     if (!/^\/checkout\/?$/.test(w.location.pathname)) return;
     var passo = w.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+    if (checkoutPorCima && passo !== 'payment') passo = passoDoDataLayer() || passo;
     if (!passo || passo === 'cart') return;
     var of = w.vtexjs && w.vtexjs.checkout && w.vtexjs.checkout.orderForm;
     if (!of || !of.items || !of.items.length) {
@@ -228,6 +240,7 @@
     slug = cliente;
     debug = !!(opcoes && opcoes.debug);
     carrinhoInteiro = !!(opcoes && opcoes.carrinhoInteiro);
+    checkoutPorCima = !!(opcoes && opcoes.checkoutPorCima);
     endpoint = (opcoes && opcoes.endpoint) || 'https://events.mymetric.app/posts?event_name=' + cliente + '_customer_events';
 
     var mudou = seguro(function () { pagina(); checkout(0); });
