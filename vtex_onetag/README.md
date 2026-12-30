@@ -26,6 +26,6 @@ Tag HTML personalizada no GTM, em All Pages, trocando só o slug:
 
 `mymetric_onetag_vtex_init(slug, { debug: true })` mostra os eventos no console.
 
-`{ carrinhoInteiro: true }` é para loja que avisa o carrinho inteiro a cada adição (Savegnago): conta só o que aumentou.
+`{ carrinhoInteiro: true }` é para loja cujo aviso traz o carrinho inteiro ou só parte dele (Savegnago): o aviso vira só o gatilho, e a conta é o carrinho real (`/api/checkout/pub/orderForm`) menos a última foto dele.
 
 `{ checkoutPorCima: true }` é para loja com checkout de terceiro aberto por cima do carrinho (Compra Rápida, na Tonielque): lê as etapas do dataLayer (`begin_checkout`, `add_payment_info`).
