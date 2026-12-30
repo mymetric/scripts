@@ -16,7 +16,8 @@
   'use strict';
   if (w.mymetric_onetag_vtex_init) return;
 
-  var slug, endpoint, debug;
+  var slug, endpoint, debug, carrinhoInteiro;
+  var carrinhoAtual = null;
   var ultimaPagina = null;
   var ultimoAdd = {};
 
@@ -133,7 +134,7 @@
   function adicionou(i) {
     // A loja às vezes repete o aviso do mesmo clique.
     var agora = Date.now();
-    if (agora - (ultimoAdd[i.sku] || 0) < 1000) return;
+    if (!carrinhoInteiro && agora - (ultimoAdd[i.sku] || 0) < 1000) return; // soNovos já tira a repetição
     ultimoAdd[i.sku] = agora;
     enviar('product_added_to_cart', {
       cartLine: {
@@ -143,10 +144,28 @@
       }
     });
   }
+  // Há loja (ex.: Savegnago) que avisa o carrinho inteiro a cada adição, com a quantidade acumulada.
+  // Compara com o último aviso da visita e devolve só o que aumentou.
+  function soNovos(items) {
+    var antes = null, agora = {}, novos = [];
+    try { antes = JSON.parse(sessionStorage.getItem('mm_ot_carrinho')); } catch (e) { /* primeiro aviso */ }
+    antes = antes || carrinhoAtual;
+    items.forEach(function (i) {
+      var qtd = Number(i.quantity) || 1;
+      agora[i.skuId] = (agora[i.skuId] || 0) + qtd;
+      var mais = qtd - ((antes && antes[i.skuId]) || 0);
+      if (antes && mais > 0) novos.push(Object.assign({}, i, { quantity: mais }));
+    });
+    // Sem aviso anterior não dá para comparar: o item recém-adicionado é o último da lista.
+    if (!antes && items.length) novos.push(items[items.length - 1]);
+    carrinhoAtual = agora;
+    try { sessionStorage.setItem('mm_ot_carrinho', JSON.stringify(agora)); } catch (e) { /* fica só na memória */ }
+    return novos;
+  }
   function mensagem(e) {
     var m = e.data;
     if (e.source !== w || !m || m.eventName !== 'vtex:addToCart' || !m.items) return;
-    m.items.forEach(function (i) {
+    (carrinhoInteiro ? soNovos(m.items) : m.items).forEach(function (i) {
       var bruto = i.sellingPrice != null ? i.sellingPrice : i.price;
       adicionou({ sku: i.skuId, produto: i.productId, nome: i.name, marca: i.brand, preco: i.priceIsInt ? bruto / 100 : bruto, qtd: i.quantity || 1 });
     });
@@ -208,6 +227,7 @@
     if (slug || !cliente) return;
     slug = cliente;
     debug = !!(opcoes && opcoes.debug);
+    carrinhoInteiro = !!(opcoes && opcoes.carrinhoInteiro);
     endpoint = (opcoes && opcoes.endpoint) || 'https://events.mymetric.app/posts?event_name=' + cliente + '_customer_events';
 
     var mudou = seguro(function () { pagina(); checkout(0); });

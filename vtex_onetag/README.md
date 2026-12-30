@@ -25,3 +25,5 @@ Tag HTML personalizada no GTM, em All Pages, trocando só o slug:
 | `payment_info_submitted` | chegada na etapa de pagamento, uma vez por carrinho |
 
 `mymetric_onetag_vtex_init(slug, { debug: true })` mostra os eventos no console.
+
+`{ carrinhoInteiro: true }` é para loja que avisa o carrinho inteiro a cada adição (Savegnago): conta só o que aumentou.
